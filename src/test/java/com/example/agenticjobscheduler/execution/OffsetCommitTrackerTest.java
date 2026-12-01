@@ -184,6 +184,23 @@ class OffsetCommitTrackerTest {
     }
 
     @Test
+    void adjacentRecordCompletedWhileCommitInFlightIsNotReleasedByOlderSnapshot() {
+        var tracker = tracker(2);
+        var head = deliver(tracker, MAIN, 10);
+        var adjacent = deliver(tracker, MAIN, 11);
+        tracker.complete(head, HANDLER_SUCCESS);
+        var batch = tracker.beginCommit().orElseThrow();
+        assertEquals(Map.of(MAIN, 11L), batch.offsets());
+
+        tracker.complete(adjacent, DLQ_ACKNOWLEDGED);
+        tracker.commitSucceeded(batch);
+
+        // Offset 11 was not in the acknowledged snapshot, so it stays retained for a later commit.
+        assertEquals(1, tracker.retainedRecords());
+        assertEquals(Map.of(MAIN, 12L), tracker.beginCommit().orElseThrow().offsets());
+    }
+
+    @Test
     void failedCommitCanCoalesceNewSafeProgress() {
         var tracker = tracker(2);
         tracker.complete(deliver(tracker, MAIN, 10), HANDLER_SUCCESS);
