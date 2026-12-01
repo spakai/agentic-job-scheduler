@@ -367,8 +367,11 @@ P0–P11; with seed 1200, the Java `Random` distribution is
 not fixed 100-per-partition values. Each handler log
 includes an ISO timestamp, `loadSequence`/`loadTotal`, `demoDelayMillis`,
 `activeAtStart`, and `peakActive`. The demo adds a 100 ms handler hold by
-default so concurrent in-flight executions can be observed. The live run measured pod-specific peaks. With Pod A at 16 permits and
-Pod B at 8 permits, aggregate theoretical concurrency is 24. This is not proof
+default so concurrent in-flight executions can be observed. The recorded live
+run measured separate peaks with Pod A at 16 permits and Pod B at 8 permits,
+for a combined initial concurrency of 24. Worker B now uses the code default
+(currently 16) unless configured in its container environment, so a new run
+may start both pods at 16 permits (32 combined). This is not proof
 of 1,000 or 1,200 simultaneous handlers. Success requires 1,200 handled lines,
 no retries/DLQ entries for normal records, and `LAG=0` for P0–P11 in the
 consumer-group describe output. Kafka retains the twelve committed next offsets
@@ -387,7 +390,9 @@ with `WORKER_ADAPTIVE_MINIMUM`, `WORKER_ADAPTIVE_MAXIMUM`,
 `WORKER_ADAPTIVE_WINDOW_MILLIS`, `WORKER_ADAPTIVE_TARGET_P95_MILLIS`,
 `WORKER_ADAPTIVE_SAMPLE_FLOOR`, `WORKER_ADAPTIVE_FAILURE_THRESHOLD`, and
 `WORKER_ADAPTIVE_RECOVERY_WINDOWS`; invalid bounds, thresholds, and labels are
-rejected at startup. The aggregate p95 and typed external-pressure triggers are
+rejected at startup. Compose does not currently pass the adaptive minimum or
+maximum through from the host; configure them in the container environment
+to override those defaults. The aggregate p95 and typed external-pressure triggers are
 independently enabled or disabled with
 `WORKER_ADAPTIVE_SLOW_LATENCY_ENABLED` and
 `WORKER_ADAPTIVE_EXTERNAL_PRESSURE_ENABLED` (both default to `true`).
