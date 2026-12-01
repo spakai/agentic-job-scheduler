@@ -1,0 +1,14 @@
+2026-12-01T01:56:48Z 20,000-record Kafka performance run
+Run ID: perf-20000-20261201T014506Z-20022
+Initial concurrency pod A/B: 1/1
+Final adaptive limit pod A/B: 18/18
+Retained records per pod: 20
+Accepted records: 20000
+Queue drain: 523627 ms
+End to end: 697627 ms
+Handler log lines: 20000
+Unique load sequences: 20000
+Duplicate replay lines: 0
+Peak active pod A/B: 18/18
+Consumer-group partitions with lag: 0
+Partition counts: 1648 P0,1673 P1,1686 P2,1573 P3,1678 P4,1659 P5,1703 P6,1589 P7,1666 P8,1664 P9,1738 P10,1723 P11
