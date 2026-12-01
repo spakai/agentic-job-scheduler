@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+<style>
+.title{font:700 34px sans-serif;fill:#17356b}
+.subtitle{font:18px sans-serif;fill:#35547c}
+.heading{font:700 19px sans-serif;fill:#1f3b66}
+.label{font:700 15px sans-serif;fill:#233b63}
+.text{font:14px sans-serif;fill:#334155}
+.small{font:12px sans-serif;fill:#475569}
+.axis{stroke:#64748b;stroke-width:1.5}
+.grid{stroke:#dbe5f1;stroke-width:1}
+</style>
+<rect width="1600" height="900" fill="#f8fbff"/>
+<text x="70" y="55" class="title">Planned direct preload and concurrent HTTP admission timeline</text>
+<text x="70" y="84" class="subtitle">Scheduled phases and ideal HTTP durations; not measured performance evidence</text>
+<rect x="70" y="110" width="1460" height="210" rx="18" fill="#edf7ff" stroke="#75aee4" stroke-width="2"/>
+<text x="95" y="148" class="heading">Step 1 — direct-Kafka preload</text>
+<rect x="130.0" y="180" width="369.4" height="56" rx="10" fill="#4c91d7"/>
+<text x="314.7" y="214" text-anchor="middle" class="label" fill="#ffffff">20,000 direct records (174 s precedent)</text>
+<line x1="499.4" y1="165" x2="499.4" y2="285" stroke="#d97706" stroke-width="4" stroke-dasharray="8 6"/>
+<text x="509.4" y="174" class="text">Start Pod A and Pod B; initial concurrency 1 each</text>
+<text x="95" y="275" class="text">Workers remain stopped until this acknowledged direct preload is complete.</text>
+<rect x="70" y="350" width="1460" height="390" rx="18" fill="#fafcff" stroke="#a9bcd0" stroke-width="2"/>
+<text x="95" y="388" class="heading">Steps 2 and 3 — consumers drain while HTTP adds 20,000 jobs</text>
+<line x1="130.0" y1="420" x2="130.0" y2="690" class="grid"/>
+<text x="130.0" y="720" text-anchor="middle" class="small">0 s</text>
+<line x1="342.3" y1="420" x2="342.3" y2="690" class="grid"/>
+<text x="342.3" y="720" text-anchor="middle" class="small">100 s</text>
+<line x1="554.6" y1="420" x2="554.6" y2="690" class="grid"/>
+<text x="554.6" y="720" text-anchor="middle" class="small">200 s</text>
+<line x1="766.9" y1="420" x2="766.9" y2="690" class="grid"/>
+<text x="766.9" y="720" text-anchor="middle" class="small">300 s</text>
+<line x1="979.2" y1="420" x2="979.2" y2="690" class="grid"/>
+<text x="979.2" y="720" text-anchor="middle" class="small">400 s</text>
+<line x1="1191.5" y1="420" x2="1191.5" y2="690" class="grid"/>
+<text x="1191.5" y="720" text-anchor="middle" class="small">500 s</text>
+<line x1="1403.8" y1="420" x2="1403.8" y2="690" class="grid"/>
+<text x="1403.8" y="720" text-anchor="middle" class="small">600 s</text>
+<text x="95" y="472" class="label">50 TPS — ideal HTTP duration 400 s</text>
+<rect x="499.4" y="445" width="849.2" height="42" rx="9" fill="#8b5cf6" opacity="0.88"/>
+<line x1="499.4" y1="445" x2="499.4" y2="487" stroke="#17356b" stroke-width="2"/>
+<text x="95" y="550" class="label">100 TPS — ideal HTTP duration 200 s</text>
+<rect x="499.4" y="523" width="424.6" height="42" rx="9" fill="#0f9d78" opacity="0.88"/>
+<line x1="499.4" y1="523" x2="499.4" y2="565" stroke="#17356b" stroke-width="2"/>
+<text x="95" y="628" class="label">200 TPS — ideal HTTP duration 100 s</text>
+<rect x="499.4" y="601" width="212.3" height="42" rx="9" fill="#e07824" opacity="0.88"/>
+<line x1="499.4" y1="601" x2="499.4" y2="643" stroke="#17356b" stroke-width="2"/>
+<line x1="499.4" y1="660" x2="1510" y2="660" stroke="#1677c8" stroke-width="12" stroke-linecap="round"/>
+<text x="519.4" y="646" class="label" fill="#17356b">Consumer pods active: queue-drain completion time must be measured per run</text>
+<rect x="70" y="765" width="1460" height="75" rx="14" fill="#fff7e6" stroke="#e5a84b" stroke-width="2"/>
+<text x="95" y="798" class="heading">Result to capture</text>
+<text x="290" y="798" class="text">achieved 202 TPS • p50/p95/p99 ACK latency • 429/503/timeouts • adaptive limits • peak active • 40,000 terminal outcomes • lag 0</text>
+<text x="95" y="825" class="small">The three HTTP bars use ideal 20,000 / target-TPS duration only. They are a test plan, not claimed throughput or measured worker completion.</text>
+</svg>
