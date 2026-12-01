@@ -84,28 +84,37 @@ class SampleProducerMainTest {
                 new String[] {"--load-count", "160"}).loadCount());
         assertEquals(SampleProducerMain.DEMO_LOAD_COUNT, SampleProducerMain.parseOptions(
                 new String[] {"--load-1200"}).loadCount());
+        assertEquals(SampleProducerMain.PERFORMANCE_LOAD_COUNT, SampleProducerMain.parseOptions(
+                new String[] {"--load-20000"}).loadCount());
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.parseOptions(new String[] {"--load-count"}));
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.parseOptions(new String[] {"--load-count", "0"}));
         assertThrows(IllegalArgumentException.class, () ->
-                SampleProducerMain.parseOptions(new String[] {"--load-count", "1201"}));
+                SampleProducerMain.parseOptions(new String[] {"--load-count", "20001"}));
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.parseOptions(new String[] {"--load-count", "many"}));
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.parseOptions(new String[] {
                         "--load-count", "12", "--load-1200"
                 }));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.parseOptions(new String[] {
+                        "--load-count", "12", "--load-20000"
+                }));
     }
 
     @Test
     void loadPartitionOrderContainsExactlyTheRequestedCount() {
         assertEquals(160, SampleProducerMain.loadPartitionOrder(160).size());
-        assertEquals(SampleProducerMain.DEMO_LOAD_COUNT,
+        assertEquals(SampleProducerMain.PERFORMANCE_LOAD_COUNT,
                 SampleProducerMain.loadPartitionOrder(
-                        SampleProducerMain.DEMO_LOAD_COUNT).size());
+                        SampleProducerMain.PERFORMANCE_LOAD_COUNT).size());
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.loadPartitionOrder(0));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.loadPartitionOrder(
+                        SampleProducerMain.PERFORMANCE_LOAD_COUNT + 1));
     }
 
     @Test

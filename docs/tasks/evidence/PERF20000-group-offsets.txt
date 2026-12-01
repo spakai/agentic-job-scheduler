@@ -1,0 +1,14 @@
+
+GROUP           TOPIC           PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG             CONSUMER-ID                                                 HOST            CLIENT-ID
+job-main-v1     jobs.main.v1    9          2476            2476            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    7          2477            2477            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    5          2419            2419            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    3          2365            2365            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    1          2474            2474            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    11         2511            2511            0               consumer-job-main-v1-1-80d73178-778e-4573-852f-936beef725fc /172.18.0.3     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    8          2458            2458            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    6          2455            2455            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    4          2510            2510            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    2          2462            2462            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    0          2469            2469            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1
+job-main-v1     jobs.main.v1    10         2526            2526            0               consumer-job-main-v1-1-1459bfd5-ba03-42e2-bb6e-a87fcbcbe4ba /172.18.0.2     consumer-job-main-v1-1

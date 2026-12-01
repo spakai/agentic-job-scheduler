@@ -27,6 +27,7 @@ import org.apache.kafka.common.utils.Utils;
 public final class SampleProducerMain {
     static final int DEMO_PARTITION_COUNT = 12;
     static final int DEMO_LOAD_COUNT = 1_200;
+    static final int PERFORMANCE_LOAD_COUNT = 20_000;
     static final int DEMO_RECORDS_PER_PARTITION = DEMO_LOAD_COUNT / DEMO_PARTITION_COUNT;
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -80,6 +81,12 @@ public final class SampleProducerMain {
                     }
                     loadCount = DEMO_LOAD_COUNT;
                 }
+                case "--load-20000" -> {
+                    if (loadCount != 0) {
+                        throw new IllegalArgumentException("Specify only one load option");
+                    }
+                    loadCount = PERFORMANCE_LOAD_COUNT;
+                }
                 case "--load-count" -> {
                     if (loadCount != 0) {
                         throw new IllegalArgumentException("Specify only one load option");
@@ -100,7 +107,8 @@ public final class SampleProducerMain {
                         transport = parseTransport(argument.substring("--transport=".length()));
                     } else {
                         throw new IllegalArgumentException("Usage: sample-producer "
-                                + "[--fail | --load-1200 | --load-count 1..1200] "
+                                + "[--fail | --load-1200 | --load-20000 "
+                                + "| --load-count 1..20000] "
                                 + "[--transport direct-kafka|http]");
                     }
                 }
@@ -115,9 +123,9 @@ public final class SampleProducerMain {
     private static int parseLoadCount(String value) {
         try {
             int count = Integer.parseInt(value);
-            if (count < 1 || count > DEMO_LOAD_COUNT) {
+            if (count < 1 || count > PERFORMANCE_LOAD_COUNT) {
                 throw new IllegalArgumentException("--load-count must be between 1 and "
-                        + DEMO_LOAD_COUNT);
+                        + PERFORMANCE_LOAD_COUNT);
             }
             return count;
         } catch (NumberFormatException failure) {
@@ -275,9 +283,9 @@ public final class SampleProducerMain {
     }
 
     static List<Integer> loadPartitionOrder(int loadCount) {
-        if (loadCount < 1 || loadCount > DEMO_LOAD_COUNT) {
+        if (loadCount < 1 || loadCount > PERFORMANCE_LOAD_COUNT) {
             throw new IllegalArgumentException("Load count must be between 1 and "
-                    + DEMO_LOAD_COUNT);
+                    + PERFORMANCE_LOAD_COUNT);
         }
         List<Integer> sendOrder = new ArrayList<>(loadCount);
         Random random = new Random(Long.parseLong(System.getenv().getOrDefault(

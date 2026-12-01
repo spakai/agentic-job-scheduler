@@ -1,0 +1,16 @@
+Run ID: perf-20000-20261201T014506Z-20022
+Started UTC: 2026-12-01T01:45:06Z
+Commit: c8572d532798bd5bd96446a553f926f578d390bf
+Dirty worktree: 13 entries
+Docker client: 29.3.1
+Docker server: 29.3.1
+CPU: x86_64, 12 logical processors
+Memory: 7.6Gi
+OS: Linux 6.18.58.1-microsoft-standard-WSL2 x86_64 GNU/Linux
+Kafka image: apache/kafka:3.8.0
+Main workers: 2
+Initial concurrency per worker: 1
+Retained records per worker: 20
+Handler delay: 100 ms
+Kafka records: 20000
+Random seed: 20000
