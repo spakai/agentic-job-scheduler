@@ -141,9 +141,17 @@ docker logs agentic-job-scheduler-main-worker-b-1 2>&1 |
     grep "loadMode=success.*demoRunId=${DEMO_RUN_ID}" > "$pod_b_log" || true
 
 if [[ -s "$pod_a_log" && -s "$pod_b_log" ]]; then
+    pod_a_initial=$(docker logs agentic-job-scheduler-main-worker-a-1 2>&1 |
+        sed -n 's/.*Started MAIN worker, group=job-main-v1, concurrency=\([0-9][0-9]*\).*/\1/p' | tail -n 1)
+    pod_b_initial=$(docker logs agentic-job-scheduler-main-worker-b-1 2>&1 |
+        sed -n 's/.*Started MAIN worker, group=job-main-v1, concurrency=\([0-9][0-9]*\).*/\1/p' | tail -n 1)
+    if [[ ! "$pod_a_initial" =~ ^[1-9][0-9]*$ || ! "$pod_b_initial" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Cannot determine both workers' initial concurrency from their startup logs" >&2
+        exit 1
+    fi
     /usr/bin/python3 scripts/generate-two-main-pod-concurrency-graph.py \
         "$pod_a_log" "$pod_b_log" \
-        "$two_pod_graph"
+        "$two_pod_graph" "$pod_a_initial" "$pod_b_initial"
 fi
 
 {

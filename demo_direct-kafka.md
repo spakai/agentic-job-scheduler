@@ -55,8 +55,8 @@ external-effect fencing. It also does not test retry/DLQ behavior.
 | Processing-window bound | 250 records or 16 MiB in demo |
 | Main worker replicas | 2 named pods: A and B |
 | Main worker A concurrency | `16` permits |
-| Main worker B concurrency | `8` permits |
-| Live aggregate concurrency | up to 24 theoretical across both pods |
+| Main worker B initial concurrency | Worker default: `16` permits |
+| Combined initial concurrency | 32 permits across both pods by default; each can adapt |
 | Execution verticles | `min(WORKER_CONCURRENCY, 4)` = 4 by default |
 | Handler delay | `100` ms by default |
 | Concurrency evidence | `peakActive` and final `Load concurrency summary` |
@@ -212,11 +212,14 @@ The randomized live run used 1,200 unique sequences with partition counts
 `remainingAttempts=1`, so no retry worker was needed. Pod A had 16 permits and
 observed peakActive 13; Pod B had 8 permits and observed peakActive 8.
 
-The per-pod graph is generated from separate Docker logs and uses timestamps,
+The recorded graph used initial settings of 16 and 8. New runs read each
+worker's initial setting from its startup log; the current default for worker B
+is 16. The per-pod graph is generated from separate Docker logs and uses timestamps,
 not global loadSequence values, as the X-axis. Each handler entry adds an in-flight
 sample; the graph schedules an estimated completion 100 ms later and decrements
 the actual event-counter active level. Each panel's vertical scale matches that
-pod's configured permit limit, and the red dashed line marks that limit. Replay
+pod's initial setting or observed peak, and the red dashed line marks its
+initial setting, not a runtime maximum. Replay
 duplicates are removed before counting unique partition traffic.
 
 Count successful executions per partition:
