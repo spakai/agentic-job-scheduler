@@ -9,15 +9,22 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Properties;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 import java.util.Random;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
@@ -37,7 +44,7 @@ public final class SampleProducerMain {
         Options options = parseOptions(args);
         if (options.transport() == Transport.HTTP) {
             if (options.loadCount() > 0) {
-                publishLoadHttp(options.fail(), options.loadCount());
+                publishLoadHttp(options.fail(), options.loadCount(), options.httpTps());
             } else {
                 publishOneHttp(options.fail());
             }
@@ -71,6 +78,7 @@ public final class SampleProducerMain {
         boolean fail = false;
         int loadCount = 0;
         Transport transport = Transport.DIRECT_KAFKA;
+        int httpTps = 0;
         for (int index = 0; index < args.length; index++) {
             String argument = args[index];
             switch (argument) {
@@ -102,6 +110,12 @@ public final class SampleProducerMain {
                     }
                     transport = parseTransport(args[++index]);
                 }
+                case "--http-tps" -> {
+                    if (index + 1 >= args.length) {
+                        throw new IllegalArgumentException("--http-tps requires a value");
+                    }
+                    httpTps = parseHttpTps(args[++index]);
+                }
                 default -> {
                     if (argument.startsWith("--transport=")) {
                         transport = parseTransport(argument.substring("--transport=".length()));
@@ -109,7 +123,8 @@ public final class SampleProducerMain {
                         throw new IllegalArgumentException("Usage: sample-producer "
                                 + "[--fail | --load-1200 | --load-20000 "
                                 + "| --load-count 1..20000] "
-                                + "[--transport direct-kafka|http]");
+                                + "[--transport direct-kafka|http] "
+                                + "[--http-tps 1..1000]");
                     }
                 }
             }
@@ -117,7 +132,10 @@ public final class SampleProducerMain {
         if (fail && loadCount > 0) {
             throw new IllegalArgumentException("--fail and load options are mutually exclusive");
         }
-        return new Options(fail, loadCount, transport);
+        if (httpTps > 0 && (transport != Transport.HTTP || loadCount == 0)) {
+            throw new IllegalArgumentException("--http-tps requires an HTTP load");
+        }
+        return new Options(fail, loadCount, transport, httpTps);
     }
 
     private static int parseLoadCount(String value) {
@@ -140,6 +158,18 @@ public final class SampleProducerMain {
             default -> throw new IllegalArgumentException(
                     "Unsupported transport " + value + "; expected direct-kafka or http");
         };
+    }
+
+    private static int parseHttpTps(String value) {
+        try {
+            int tps = Integer.parseInt(value);
+            if (tps < 1 || tps > 1_000) {
+                throw new IllegalArgumentException("--http-tps must be between 1 and 1000");
+            }
+            return tps;
+        } catch (NumberFormatException failure) {
+            throw new IllegalArgumentException("--http-tps must be an integer", failure);
+        }
     }
 
     private static void publishOne(KafkaProducer<byte[], byte[]> producer, boolean fail) throws Exception {
@@ -198,7 +228,17 @@ public final class SampleProducerMain {
                 + " transport=http status=202");
     }
 
-    private static void publishLoadHttp(boolean fail, int loadCount) throws Exception {
+    private static void publishLoadHttp(boolean fail, int loadCount, int targetTps)
+            throws Exception {
+        if (targetTps == 0) {
+            publishLoadHttpSequential(fail, loadCount);
+            return;
+        }
+        publishLoadHttpPaced(fail, loadCount, targetTps);
+    }
+
+    private static void publishLoadHttpSequential(boolean fail, int loadCount)
+            throws Exception {
         AtomicInteger sequence = new AtomicInteger();
         Map<Integer, Integer> acceptedByPartition = new LinkedHashMap<>();
         for (int partition = 0; partition < DEMO_PARTITION_COUNT; partition++) {
@@ -225,6 +265,121 @@ public final class SampleProducerMain {
                 + " partitionCounts=" + acceptedByPartition);
     }
 
+    private static void publishLoadHttpPaced(
+            boolean fail, int loadCount, int targetTps) throws Exception {
+        List<Integer> sendOrder = loadPartitionOrder(loadCount);
+        AtomicInteger sequence = new AtomicInteger();
+        AtomicInteger accepted = new AtomicInteger();
+        AtomicInteger active = new AtomicInteger();
+        AtomicInteger maxActive = new AtomicInteger();
+        AtomicInteger latencyIndex = new AtomicInteger();
+        AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+        AtomicLong lastStatus = new AtomicLong(-1);
+        LongAdder firstFailureCount = new LongAdder();
+        CountDownLatch completed = new CountDownLatch(loadCount);
+        Semaphore admissionSlots = new Semaphore(1_000);
+        ConcurrentHashMap<Integer, AtomicInteger> acceptedByPartition =
+                new ConcurrentHashMap<>();
+        ConcurrentHashMap<Integer, LongAdder> outcomes = new ConcurrentHashMap<>();
+        long[] latencyNanos = new long[loadCount];
+        for (int partition = 0; partition < DEMO_PARTITION_COUNT; partition++) {
+            acceptedByPartition.put(partition, new AtomicInteger());
+        }
+
+        long startedAt = System.nanoTime();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            for (int partition : sendOrder) {
+                int current = sequence.getAndIncrement();
+                long targetStart = startedAt
+                        + Math.round(current * 1_000_000_000.0 / targetTps);
+                long waitNanos = targetStart - System.nanoTime();
+                if (waitNanos > 0) {
+                    TimeUnit.NANOSECONDS.sleep(waitNanos);
+                }
+                admissionSlots.acquire();
+                int inFlight = active.incrementAndGet();
+                maxActive.updateAndGet(peak -> Math.max(peak, inFlight));
+                JobEnvelope sampledJob = sampleJob(fail, current + 1, loadCount);
+                JobEnvelope job = new JobEnvelope(sampledJob.schemaVersion(),
+                        jobIdForPartition(partition, DEMO_PARTITION_COUNT),
+                        sampledJob.executionId(), sampledJob.jobType(), sampledJob.payload(),
+                        sampledJob.remainingAttempts());
+                long requestStarted = System.nanoTime();
+                try {
+                    client.sendAsync(admissionRequest(job),
+                                    HttpResponse.BodyHandlers.ofString())
+                            .whenComplete((response, failure) -> {
+                                try {
+                                    if (failure != null) {
+                                        throw failure;
+                                    }
+                                    validateHttpResponse(response, job);
+                                    int acceptedNow = accepted.incrementAndGet();
+                                    acceptedByPartition.get(partition).incrementAndGet();
+                                    latencyNanos[latencyIndex.getAndIncrement()] =
+                                            System.nanoTime() - requestStarted;
+                                    outcome(outcomes, response.statusCode());
+                                    lastStatus.set(response.statusCode());
+                                    if (acceptedNow % 100 == 0
+                                            || acceptedNow == loadCount) {
+                                        System.out.println("Load progress accepted="
+                                                + acceptedNow + " total=" + loadCount
+                                                + " transport=http targetTps=" + targetTps);
+                                    }
+                                } catch (Throwable failureToRecord) {
+                                    firstFailureCount.increment();
+                                    firstFailure.compareAndSet(null, failureToRecord);
+                                    int status = response == null
+                                            ? 0 : response.statusCode();
+                                    outcome(outcomes, status);
+                                    lastStatus.set(status);
+                                } finally {
+                                    active.decrementAndGet();
+                                    admissionSlots.release();
+                                    completed.countDown();
+                                }
+                            });
+                } catch (Throwable failure) {
+                    firstFailureCount.increment();
+                    firstFailure.compareAndSet(null, failure);
+                    outcome(outcomes, 0);
+                    active.decrementAndGet();
+                    admissionSlots.release();
+                    completed.countDown();
+                }
+            }
+            long timeoutMillis = Long.parseLong(System.getenv().getOrDefault(
+                    "DEMO_HTTP_TIMEOUT_MILLIS", "15000"));
+            if (!completed.await(timeoutMillis + 60_000, TimeUnit.MILLISECONDS)) {
+                throw new IOException("Timed out waiting for HTTP load responses; completed="
+                        + (loadCount - completed.getCount()));
+            }
+        }
+
+        long elapsedNanos = System.nanoTime() - startedAt;
+        double achievedTps = accepted.get() * 1_000_000_000.0 / elapsedNanos;
+        long[] sortedLatencies = Arrays.copyOf(latencyNanos, latencyIndex.get());
+        Arrays.sort(sortedLatencies);
+        System.out.println("HTTP load complete attempted=" + loadCount
+                + " accepted=" + accepted.get()
+                + " targetTps=" + targetTps
+                + " achievedTps=" + String.format(java.util.Locale.ROOT, "%.3f", achievedTps)
+                + " elapsedMillis=" + TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+                + " maxInFlight=" + maxActive.get()
+                + " outcomes=" + outcomes
+                + " ackP50Millis=" + percentileMillis(sortedLatencies, 0.50)
+                + " ackP95Millis=" + percentileMillis(sortedLatencies, 0.95)
+                + " ackP99Millis=" + percentileMillis(sortedLatencies, 0.99)
+                + " partitionCounts=" + acceptedByPartition);
+        if (accepted.get() != loadCount || firstFailureCount.sum() != 0) {
+            Throwable cause = firstFailure.get();
+            IOException failure = new IOException("HTTP load did not fully succeed; accepted="
+                    + accepted.get() + " failed=" + firstFailureCount.sum()
+                    + " lastStatus=" + lastStatus.get(), cause);
+            throw failure;
+        }
+    }
+
     private static void submitHttp(HttpClient client, JobEnvelope job)
             throws IOException, InterruptedException {
         String baseUrl = System.getenv().getOrDefault(
@@ -236,17 +391,35 @@ public final class SampleProducerMain {
 
     static void submitHttp(HttpClient client, JobEnvelope job,
             String baseUrl, long timeoutMillis) throws IOException, InterruptedException {
+        HttpResponse<String> response = client.send(
+                admissionRequest(job, baseUrl, timeoutMillis),
+                HttpResponse.BodyHandlers.ofString());
+        validateHttpResponse(response, job);
+    }
+
+    private static HttpRequest admissionRequest(JobEnvelope job) {
+        String baseUrl = System.getenv().getOrDefault(
+                "DEMO_HTTP_BASE_URL", "http://http-api:8080");
+        long timeoutMillis = Long.parseLong(System.getenv().getOrDefault(
+                "DEMO_HTTP_TIMEOUT_MILLIS", "15000"));
+        return admissionRequest(job, baseUrl, timeoutMillis);
+    }
+
+    private static HttpRequest admissionRequest(
+            JobEnvelope job, String baseUrl, long timeoutMillis) {
         String normalizedBaseUrl = baseUrl.endsWith("/")
                 ? baseUrl.substring(0, baseUrl.length() - 1)
                 : baseUrl;
-        HttpRequest request = HttpRequest.newBuilder()
+        return HttpRequest.newBuilder()
                 .uri(URI.create(normalizedBaseUrl + "/v1/jobs"))
                 .timeout(Duration.ofMillis(timeoutMillis))
                 .header("content-type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(admissionRequestBody(job)))
                 .build();
-        HttpResponse<String> response = client.send(
-                request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static void validateHttpResponse(
+            HttpResponse<String> response, JobEnvelope job) throws IOException {
         if (response.statusCode() != 202) {
             throw new IOException("HTTP admission failed status=" + response.statusCode()
                     + " errorCode=" + responseErrorCode(response.body()));
@@ -258,6 +431,22 @@ public final class SampleProducerMain {
                         responseBody.path("executionId").asText())) {
             throw new IOException("HTTP admission returned an inconsistent 202 response");
         }
+    }
+
+    private static void outcome(
+            ConcurrentHashMap<Integer, LongAdder> outcomes, int status) {
+        outcomes.computeIfAbsent(status, ignored -> new LongAdder()).increment();
+    }
+
+    static long percentileMillis(long[] sortedNanos, double percentile) {
+        if (sortedNanos.length == 0) {
+            return 0;
+        }
+        int index = Math.max(0,
+                (int) Math.ceil(sortedNanos.length * percentile) - 1);
+        long nanos = sortedNanos[index];
+        return TimeUnit.NANOSECONDS.toMillis(nanos)
+                + (nanos % 1_000_000 == 0 ? 0 : 1);
     }
 
     static String admissionRequestBody(JobEnvelope job) {
@@ -355,6 +544,6 @@ public final class SampleProducerMain {
         HTTP
     }
 
-    record Options(boolean fail, int loadCount, Transport transport) {
+    record Options(boolean fail, int loadCount, Transport transport, int httpTps) {
     }
 }
