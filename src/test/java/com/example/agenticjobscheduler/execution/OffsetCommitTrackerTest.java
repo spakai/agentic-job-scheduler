@@ -184,6 +184,27 @@ class OffsetCommitTrackerTest {
     }
 
     @Test
+    void duplicateHandoffAcknowledgmentWhileCommitOutstandingKeepsSnapshotAndRetention() {
+        var tracker = tracker(2);
+        var source = deliver(tracker, MAIN, 10);
+        tracker.complete(source, RETRY_ACKNOWLEDGED);
+        var batch = tracker.beginCommit().orElseThrow();
+
+        // A duplicate or replayed acknowledgment must neither release the record nor reissue a commit.
+        tracker.complete(source, DLQ_ACKNOWLEDGED);
+        assertEquals(1, tracker.retainedRecords());
+        assertTrue(tracker.beginCommit().isEmpty());
+        assertEquals(Map.of(MAIN, 11L), batch.offsets());
+
+        tracker.commitFailed(batch);
+        assertEquals(1, tracker.retainedRecords());
+        var retried = tracker.beginCommit().orElseThrow();
+        assertEquals(Map.of(MAIN, 11L), retried.offsets());
+        tracker.commitSucceeded(retried);
+        assertEquals(0, tracker.retainedRecords());
+    }
+
+    @Test
     void failedCommitCanCoalesceNewSafeProgress() {
         var tracker = tracker(2);
         tracker.complete(deliver(tracker, MAIN, 10), HANDLER_SUCCESS);
