@@ -1,6 +1,7 @@
 # Architecture documentation (arc42)
 
-Snapshot: 2026-11-26, HTTP admission API implemented for [Spec 006](specs/006-http-admission-api.md);
+Snapshot: 2026-12-03, HTTP admission API implemented for [Spec 006](specs/006-http-admission-api.md);
+the optional combined/split Helm topology is specified by [Spec 009](specs/009-helm-kubernetes-deployment.md);
 H03–H06 runtime hardening and consumer/execution verticle separation remain
 implemented (see the consumer worker verticles task record).
 [Spec 007](specs/007-adaptive-external-service-pressure.md) defines the
@@ -69,6 +70,7 @@ ordinary sample floor, then recover conservatively after healthy windows.
 | Client records ≤ 256 KiB; internal records reserve ≥ 512 KiB | Spec 002 §4 |
 | HTTP clients interact with a separate admission process; no worker co-location | Spec 006 §3 |
 | Kafka-acknowledged `202` means admission, not execution completion | Spec 006 §4 |
+| Helm split mode is the default; combined mode uses separate HTTP and worker containers in one pod | Spec 009 §§1, 3 |
 | REST/DB pressure must be a typed adapter outcome, not inferred from exception text | Spec 007 §§3, 8 |
 | External pressure is process-local and affects main-worker starts only; retry policy remains independent | Spec 007 §§2, 4 |
 | Never block the event loop; never share a native Kafka consumer across threads | Spec 002 §2 |
@@ -100,6 +102,7 @@ ordinary sample floor, then recover conservatively after healthy windows.
 | External REST services and databases | Handler-owned clients/adapters | Report reviewed typed unavailable/timeout pressure to the main limiter under Spec 007; they are not scheduler state stores |
 | HTTP admission | `POST /v1/jobs`; health and metrics endpoints | Separate process/JVM, one HTTP verticle and one Kafka producer |
 | Docker/Compose | `compose.yaml`, `Dockerfile` | Roles `http-api`, main/retry workers, tool profile `sample-producer` |
+| Helm/Kubernetes | `deploymentMode=split|combined` | Same image and entry points; optional two-container combined pod, independent retry Deployment |
 
 Out of scope: job-status APIs, databases, TLS/authentication implementation,
 and external-effect fencing.
@@ -889,23 +892,84 @@ reporting and do not inspect exception text.
 
 ## 7. Deployment view
 
+The Helm chart packages all roles from the same immutable image. [Spec 009](specs/009-helm-kubernetes-deployment.md)
+defines two modes: **split** as the independently scalable default and
+**combined** as a co-located HTTP/main-consumer pod topology.
+
+### 7.1 Option B: split mode (default)
+
 ```text
-                 +-----------------------------+
-                 | Kafka (KRaft, volume)       |
-                 | main / retry / dlq topics   |
-                 +--------------+--------------+
-                                |
-        +-----------------------+-----------------------+-------------------+
-        |                       |                       |                   |
- http-api (HTTP_PORT=8080)    main-worker              retry-worker
- producer only                 group job-main-v1         group job-retry-v1
- no consumer/handler            scale N, adaptive         scale M, slower
- no shared worker permits       one consumer per process  one consumer per process
-                              concurrency max 128       concurrency 2, 1 start/s
-                              separate execution pool   separate execution pool
-                              |
-                              +--> REST/DB adapters emit typed pressure
+ HTTP clients
+      |
+      v
+ Ingress (optional) -> ClusterIP Service -> frontend Deployment
+                                                (2 pods, HttpApiMain)
+                                                producer only
+                                                     |
+                                                     v
+                                           jobs.main.v1 / Kafka
+                                                     |
+                                                     v
+                                           main-worker Deployment
+                                           (N pods, WorkerMain)
+                                           WORKER_ROLE=main
+                                           group job-main-v1
+                                                     |
+                                                     v
+                                           jobs.retry.v1 / Kafka
+                                                     |
+                                                     v
+                                           retry-worker Deployment
+                                           (M pods, WorkerMain)
+                                           WORKER_ROLE=retry
+                                           group job-retry-v1
 ```
+
+The frontend pods do not consume Kafka or create handlers. The main and retry
+worker Deployments are separate processes and consumer groups, so HTTP
+admission, main capacity, and retry capacity scale independently. Standalone
+workers expose no HTTP Service or Ingress.
+
+### 7.2 Option A: combined mode
+
+```text
+ HTTP clients
+      |
+      v
+ Ingress (optional) -> ClusterIP Service -> combined Deployment
+                                             2 pods by default
+                                             |
+                             +---------------+---------------+
+                             | Pod replica                  |
+                             | HttpApiMain container        |
+                             | + Kafka producer             |
+                             |                              |
+                             | WorkerMain container         |
+                             | WORKER_ROLE=main             |
+                             | one group consumer           |
+                             +---------------+---------------+
+                                             |
+                                             v
+                                  jobs.main.v1 / job-main-v1
+                                             |
+                                             v
+                                  jobs.retry.v1 / job-retry-v1
+                                             |
+                                             v
+                                  retry-worker Deployment
+                                  separate container process
+                                  separate consumer group
+```
+
+Combined mode keeps HTTP and main-worker runtimes in two containers in the
+same pod, rather than merging them into one Java process. Scaling combined
+pods scales HTTP and main-consumer membership together. The retry-worker
+Deployment remains independent in both modes, and can therefore continue to
+be scaled separately.
+
+Local Compose remains the single-broker development topology. It is not the
+Helm topology and does not imply that combined pods share a JVM, permit pool,
+event-loop owner, or Kafka offset state.
 
 `WorkerMain` uses `WorkerRuntime` to deploy exactly one `ConsumerVerticle`
 containing a `KafkaWorker`, plus a separate execution verticle pool. Its role comes from
