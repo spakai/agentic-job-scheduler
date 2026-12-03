@@ -95,6 +95,33 @@ Submit valid jobs at a controlled rate through one selected transport. Measure:
 The mixed-performance comparison may use alternating direct-Kafka and HTTP runs,
 but must not combine their acceptance metrics into one throughput number.
 
+For the backlog profile, stop the main workers, preload 20,000 records directly
+to `jobs.main.v1`, then submit 20,000 additional requests through
+`POST /v1/jobs`. The HTTP phase must use client IDs that remain stable in the
+request and must start only after the direct-Kafka phase reports all 20,000
+broker acknowledgments. The two main workers then start and the HTTP phase runs
+while they drain the existing backlog. This measures HTTP admission under
+concurrent worker consumption instead of treating the 40,000-record load as an
+isolated admission burst.
+
+Run three like-for-like samples at each of these offered rates:
+
+| Planned target | Purpose |
+| ---: | --- |
+| 50 TPS | Conservative sustained admission below the measured local direct-Kafka rate |
+| 100 TPS | Moderate load near the local direct-Kafka admission rate |
+| 200 TPS | Upper planned step; still below the API's 1,000-publication in-flight default |
+
+The 50/100/200 TPS plan is a controlled nine-run local test matrix, not a
+production capacity estimate. Each run reports the offered target, achieved 202 TPS,
+p50/p95/p99 broker-acknowledgment latency, maximum client in-flight requests,
+and counts by HTTP outcome. A normal capacity run must produce 20,000 `202`
+responses with zero `429`, `503`, timeout, or validation outcomes. A dedicated
+overload profile may intentionally drive `429`; it must not be mixed into the
+normal-capacity result or silently retried. Ambiguous `503` or client-timeout
+outcomes are failed admission observations because an append may already have
+reached Kafka.
+
 ### P-MAIN: Main-worker settlement
 
 Publish a fixed run of jobs spread across all configured main-topic partitions.
@@ -111,20 +138,26 @@ The mandatory baseline shape is:
 | Initial concurrency per pod | 1 |
 | Retained-record limit per pod | 20 |
 | Handler duration | 100 ms |
-| Record count | 20,000 |
-| Delivery transport | direct Kafka, with HTTP as a separate variant |
+| Direct-Kafka preload | 20,000 records, workers stopped |
+| HTTP backlog admission | 20,000 requests after direct preload, workers running |
+| HTTP target rate | 50 TPS baseline; 100 and 200 TPS comparison runs |
+| Total accepted jobs | 40,000 |
 | Job-ID distribution | all 12 partitions, deterministic seed |
 
 Implementation may add larger profiles after the mandatory shape is stable.
-All 20,000 records must be acknowledged into the Kafka topic before the
-worker-completion timer starts. This isolates the question "how long do the
-workers take to drain 20,000 queued requests?" from producer admission time.
-Record both:
+The worker-completion timer starts after the 20,000 direct-Kafka records are
+acknowledged and the workers start. The 20,000 HTTP requests are then admitted
+while processing is active. This tests HTTP throughput against an existing
+Kafka backlog while keeping HTTP 202 acknowledgment distinct from worker
+completion. Record:
 
-- `queueDrainMillis`: from the final Kafka acknowledgment through the observed
-  terminal state of all 20,000 jobs and zero lag for `jobs.main.v1`; and
-- `endToEndMillis`: from the first production attempt through the same terminal
-  condition.
+- `directAdmissionMillis`: from the first direct-Kafka attempt to the final
+  direct acknowledgment;
+- `httpAdmissionMillis`: from the first HTTP request to the final HTTP `202`;
+- `queueDrainMillis`: from main-worker startup through the observed terminal
+  state of all 40,000 jobs and zero lag for `jobs.main.v1`; and
+- `endToEndMillis`: from the first direct-Kafka production attempt through the
+  same terminal condition.
 
 The adaptive limiter may grow beyond the initial value when its existing policy
 qualifies. The evidence must therefore report the initial limit of 1, each
@@ -250,9 +283,16 @@ Regression gates compare like-for-like runs. A threshold breach requires a
 reviewed re-baselining record or a code correction; rerunning until the gate
 passes is not acceptable evidence by itself.
 
-The mandatory 20,000-record main profile has these absolute correctness gates:
+The mandatory 20,000-direct plus 20,000-HTTP main profile has these absolute
+correctness gates:
 
-- all 20,000 Kafka acknowledgments have one expected terminal outcome;
+- workers start after the direct preload and before the first HTTP request;
+- all 20,000 direct-Kafka acknowledgments and 20,000 HTTP `202` responses have
+  one expected terminal outcome;
+- achieved HTTP 202 TPS is reported, with p50/p95/p99 acknowledgment latency
+  and maximum client in-flight requests;
+- the normal capacity run has zero HTTP `429`, `503`, timeout, validation, or
+  inconsistent-response outcomes;
 - all 12 partitions become observable in the run;
 - main consumer-group lag reaches zero before a configured, recorded test
   deadline; the observed `queueDrainMillis` and `endToEndMillis` are results, not
@@ -273,8 +313,8 @@ portable between the local Compose environment and CI or production-like hosts.
 | ID | Requirement | Acceptance evidence |
 | --- | --- | --- |
 | P01 | Performance runs are reproducible and attributable. | An evidence report contains the commit, worktree state, command, environment inventory, configuration, seed, run ID, timestamps, and raw result locations. A second operator can identify every difference affecting comparison. |
-| P02 | Direct-Kafka and HTTP admission are measured separately. | At least three runs of each selected transport report offered/accepted throughput, acknowledgment latency, and outcome counts without conflating producer acceptance with handler settlement. |
-| P03 | The mandatory main profile reaches a correct terminal state. | The 12-partition, two-pod, 20,000-record profile records all expected terminal outcomes, zero final lag on all owned partitions, initial concurrency 1, a retained-record limit of 20 per pod, no process concurrency violation, and measured queue-drain and end-to-end durations. |
+| P02 | Direct-Kafka and HTTP admission are measured separately. | The 20,000-record direct preload completes, workers start, and then HTTP admission begins. Three independent samples at each 50, 100, and 200 TPS target report offered and achieved 202 TPS, acknowledgment latency, maximum in-flight requests, and outcome counts without conflating admission with handler settlement. Each completed capacity sample has exactly 20,000 `202` responses and zero `429`/`503`/timeout outcomes. |
+| P03 | The mandatory main profile reaches a correct terminal state. | The 12-partition, two-pod profile queues 20,000 direct records, starts workers, admits another 20,000 records through HTTP while workers run, records 40,000 expected terminal outcomes, reaches zero final lag, starts each worker at concurrency 1 with a retained-record limit of 20, avoids process concurrency violations, and measures direct admission, HTTP admission, queue-drain, and end-to-end durations. |
 | P04 | Different IDs run concurrently without breaking same-job sequencing. | Controlled workload evidence proves peak independent concurrency above one while the same job ID has at most one active execution in a stable single topic/ownership period. |
 | P05 | Processing-window backpressure is bounded. | Saturation evidence shows pause at the configured high watermark, continued draining, at most the documented fetch overshoot, and resume below the low watermark without a skipped source offset. |
 | P06 | Main and retry workers remain performance-independent. | A retry backlog or one-retry-per-second rate limit cannot pause main-topic handler starts when main capacity exists; retry and main metrics identify distinct topics, limits, and lag. |

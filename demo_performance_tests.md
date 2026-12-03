@@ -1,11 +1,13 @@
-# 20,000-record Kafka performance demo
+# 20,000 Kafka plus 20,000 HTTP performance demo
 
-This demo measures how long two main workers take to drain a 20,000-record
-Kafka backlog. It preloads every record before starting the workers, so
-producer admission time is measured separately from worker queue-drain time.
-The run begins each worker at one permit with a retained-record limit of 20 and
-records how the adaptive limiter changes throughput while the backlog is
-processed.
+This demo measures HTTP admission under an existing Kafka backlog and how long
+two main workers take to drain the combined queue. It first preloads 20,000
+records directly to Kafka, then submits 20,000 additional jobs through
+`POST /v1/jobs` at a selected target TPS. The workers remain stopped until the
+direct preload finishes, then start before the HTTP phase. HTTP admission is
+therefore measured while workers consume the existing backlog. Each worker
+begins with one permit and a retained-record limit of 20, then adapts while the
+combined 40,000-job workload is processed.
 
 The scenario complements the
 [direct-Kafka demo](demo_direct-kafka.md) and the
@@ -13,45 +15,62 @@ The scenario complements the
 focuses on a 1,200-record concurrency illustration, while this performance
 guide focuses on a larger queued workload and elapsed completion time.
 
+![HTTP admission performance scenario](docs/diagrams/performance-http-scenario.png)
+
+The scenario diagram is an execution plan, not a claim that the HTTP matrix has
+already run. The 20,000 HTTP requests are intended to overlap active consumer
+processing after the direct-Kafka preload completes.
+
 ## A. What is tested
 
 The Spec 004 P03 profile performs the following sequence:
 
 1. Build the application and stop the two main workers.
-2. Acknowledge 20,000 valid jobs into `jobs.main.v1`.
-3. Start `main-worker-a` and `main-worker-b`, each with initial concurrency 1.
-4. Observe handler settlement, adaptive concurrency decisions, and Kafka lag.
-5. Stop timing after all run-tagged jobs are observed and every partition has
+2. Acknowledge 20,000 valid jobs directly into `jobs.main.v1`.
+3. Start the HTTP admission role after the direct preload completes.
+4. Start `main-worker-a` and `main-worker-b`, each with initial concurrency 1.
+5. Submit 20,000 valid jobs through `POST /v1/jobs` at the selected TPS while
+   the workers process the existing direct preload.
+6. Observe handler settlement, adaptive concurrency decisions, and Kafka lag.
+7. Stop timing after all run-tagged jobs are observed and every partition has
    zero consumer-group lag.
 
 | Item | Test value |
 | --- | ---: |
-| Kafka records | 20,000 |
+| Direct-Kafka records | 20,000 |
+| HTTP-admitted records | 20,000 |
+| Total accepted records | 40,000 |
 | Main-topic partitions | 12 |
 | Main-worker pods | 2 |
 | Initial concurrency | 1 per pod |
 | Retained records | 20 per pod |
 | Handler hold | 100 ms |
-| Admission transport | Direct Kafka |
+| HTTP target TPS | 50; three samples each at 50, 100, and 200 |
 | Random seed | 20,000 |
 
-The run reports two different durations:
+The run reports four different durations:
 
-- `queueDrainMillis`: the time from the final Kafka acknowledgment until all
-  20,000 jobs have settled and `jobs.main.v1` has zero lag.
-- `endToEndMillis`: the time from the first production attempt until the same
+- `directAdmissionMillis`: the time to acknowledge the 20,000-record Kafka
+  preload.
+- `httpAdmissionMillis`: the time to receive 20,000 successful HTTP `202`
+  responses.
+- `queueDrainMillis`: the time from main-worker startup until all
+  40,000 jobs have settled and `jobs.main.v1` has zero lag.
+- `endToEndMillis`: the time from the first direct-Kafka attempt until the same
   terminal condition.
 
-The difference between those values is the producer-admission interval. This
-separation answers the practical question "how long does it take the workers
-to consume a queue of 20,000 requests?" without confusing it with producer
-speed.
+The HTTP phase is paced, not burst-submitted. It reports offered TPS, achieved
+202 TPS, p50/p95/p99 acknowledgment latency, maximum client in-flight requests,
+and outcome counts. A normal capacity run requires exactly 20,000 `202`
+responses and no `429`, `503`, timeout, validation, or inconsistent-response
+outcomes. A separate overload scenario may intentionally produce `429`; it must
+not be mixed with the normal capacity sample.
 
 The run succeeds only when:
 
-1. All 20,000 records are acknowledged.
+1. All 20,000 direct records and 20,000 HTTP requests are acknowledged.
 2. Both workers start with concurrency 1.
-3. All 20,000 unique load sequences are observed.
+3. All 20,000 direct and 20,000 HTTP load sequences are observed.
 4. The two workers never exceed their current process limits.
 5. All 12 Kafka partitions are represented in the load.
 6. The main consumer group reaches lag zero before the configured deadline.
@@ -80,6 +99,8 @@ the worker behavior defined by [Spec 002](specs/002-kafka-job-scheduling.md).
 | Processing window | 20 retained records per pod |
 | Handler timeout and failure profile | Existing main-worker defaults; all test jobs succeed |
 | Kafka host port | Existing Compose setting |
+| HTTP admission bound | 1,000 in-flight publications per API pod |
+| HTTP test rates | 50, 100, and 200 TPS in separate runs |
 | Maximum observation deadline | 1,800 seconds by default |
 
 The workers may grow above the initial limit. The recorded run therefore checks
@@ -116,7 +137,9 @@ commits to reduce measured lag.
 From the repository root:
 
 ```sh
-bash scripts/run-performance-20000.sh
+PERF_HTTP_TPS=50 bash scripts/run-performance-20000.sh
+PERF_HTTP_TPS=100 bash scripts/run-performance-20000.sh
+PERF_HTTP_TPS=200 bash scripts/run-performance-20000.sh
 ```
 
 The runner:
@@ -124,9 +147,12 @@ The runner:
 - builds the Compose images;
 - stops the two main workers;
 - starts the Kafka broker;
-- acknowledges 20,000 records while workers are stopped;
+- acknowledges 20,000 direct-Kafka records while workers are stopped;
+- starts the HTTP admission role and waits for readiness;
 - applies initial concurrency 1 and retained-record limit 20;
 - starts both workers;
+- submits 20,000 HTTP requests at `PERF_HTTP_TPS` while workers drain the
+  existing direct-Kafka backlog;
 - polls run-tagged handler observations and consumer-group lag; and
 - writes the report and logs under `docs/tasks/evidence/`.
 
@@ -155,7 +181,8 @@ environment and must be recorded when comparing results.
 
 ## D. Recorded result
 
-The recorded P03 run used:
+The recorded run currently in the repository is the earlier direct-Kafka-only
+P03 sample:
 
 - one Apache Kafka 3.8.0 broker;
 - 12 logical processors;
@@ -171,7 +198,8 @@ The workers processed the full Kafka backlog successfully:
 | --- | --- |
 | Initial concurrency | Pod A 1; Pod B 1 |
 | Retained-record limit | 20 per pod |
-| Accepted records | 20,000 |
+| Direct accepted records | 20,000 |
+| HTTP accepted records | Not run in the recorded sample |
 | Queue drain | 523.627 seconds, or 8 minutes 43.627 seconds |
 | Producer admission | 174.000 seconds |
 | End to end | 697.627 seconds, or 11 minutes 37.627 seconds |
@@ -194,10 +222,34 @@ The timing is representative only of this run and environment. A portable
 baseline needs at least three independent runs with consistent environment
 metadata, raw evidence, and medians. CPU, RSS, GC-pause, and event-loop
 time-series data were not captured in this run, so no resource-regression claim
-is made.
+is made. The 20,000-record HTTP phase and the nine-run 50/100/200 TPS matrix are
+planned and implemented by the updated runner; no post-change full matrix
+result is recorded yet.
+
+### Measured producer and consumer timeline
+
+![Recorded PERF20000 producer and consumer timeline](docs/diagrams/performance-recorded-timeline.svg)
+
+This graph uses the recorded direct-Kafka-only run. It shows the 174-second
+preload interval, each worker's adaptive limit increasing from 1, and terminal
+completion at approximately 697.6 seconds. It deliberately does not show an
+HTTP phase because that combined run has not completed.
+
+### Planned HTTP admission timeline
+
+![Planned HTTP admission timeline](docs/diagrams/performance-http-planned-timeline.svg)
+
+The HTTP bars show ideal admission duration at 50, 100, and 200 TPS:
+400, 200, and 100 seconds for 20,000 `202` responses. They are planned target
+schedules, not measured achieved throughput. Each real run must replace the
+ideal target with its observed achieved TPS, acknowledgment-latency
+percentiles, overload outcomes, and worker-completion time.
 
 ## E. Evidence
 
+- [Scenario image](docs/diagrams/performance-http-scenario.png)
+- [Recorded producer/consumer timeline](docs/diagrams/performance-recorded-timeline.svg)
+- [Planned HTTP timeline](docs/diagrams/performance-http-planned-timeline.svg)
 - [Performance specification](specs/004-performance-tests.md)
 - [Task record](docs/tasks/PERF20000-twenty-thousand-record-performance.md)
 - [Result summary](docs/tasks/evidence/PERF20000-summary.txt)
@@ -208,3 +260,4 @@ is made.
 - [Main worker A decisions](docs/tasks/evidence/PERF20000-main-pod-a.log)
 - [Main worker B decisions](docs/tasks/evidence/PERF20000-main-pod-b.log)
 - [Performance runner](scripts/run-performance-20000.sh)
+- [Timeline graph generator](scripts/generate-performance-timeline-graphs.py)
