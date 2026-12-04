@@ -902,25 +902,31 @@ defines two modes: **split** as the independently scalable default and
 C4Deployment
     title Option B - Split Deployment Mode (default)
 
-    Person(client, "HTTP Client", "Publishes jobs through the admission API")
+    Person_Ext(client, "HTTP Client", "Publishes jobs through the admission API")
 
-    Deployment_Node(kubernetes, "Kubernetes Cluster", "Helm release", "Runs frontend and worker roles")
-        Deployment_Node(traffic, "Ingress / routing layer", "Optional", "Routes external HTTP traffic")
+    Deployment_Node(kubernetes, "Kubernetes Cluster", "Helm release", "Runs frontend and worker roles") {
+        Deployment_Node(traffic, "Ingress / routing layer", "Optional", "Routes external HTTP traffic") {
             Container(service, "Frontend ClusterIP Service", "Kubernetes Service", "Selects HTTP frontend pods only")
+        }
 
-        Deployment_Node(frontend, "Frontend Deployment", "2 pods", "Producer-only HTTP admission")
+        Deployment_Node(frontend, "Frontend Deployment", "2 pods", "Producer-only HTTP admission") {
             Container(http, "HTTP Frontend Pod", "Kubernetes Pod", "HttpApiMain plus Kafka producer")
+        }
 
-        Deployment_Node(main, "Main Worker Deployment", "N pods", "Consumes jobs.main.v1")
+        Deployment_Node(main, "Main Worker Deployment", "N pods", "Consumes jobs.main.v1") {
             Container(mainWorker, "Main Worker Pod", "Kubernetes Pod", "WorkerMain, WORKER_ROLE=main")
+        }
 
-        Deployment_Node(retry, "Retry Worker Deployment", "M pods", "Consumes jobs.retry.v1")
+        Deployment_Node(retry, "Retry Worker Deployment", "M pods", "Consumes jobs.retry.v1") {
             Container(retryWorker, "Retry Worker Pod", "Kubernetes Pod", "WorkerMain, WORKER_ROLE=retry")
+        }
+    }
 
-    Deployment_Node(kafka, "Kafka", "3 brokers", "Durable record and consumer-offset backlog")
-        Container(mainTopic, "jobs.main.v1", "Kafka topic", "main records; group job-main-v1")
-        Container(retryTopic, "jobs.retry.v1", "Kafka topic", "retry records; group job-retry-v1")
-        Container(dlqTopic, "jobs.dlq.v1", "Kafka topic", "exhausted or invalid work")
+    Deployment_Node(kafka, "Kafka", "3 brokers", "Durable record and consumer-offset backlog") {
+        ContainerQueue(mainTopic, "jobs.main.v1", "Kafka topic", "main records; group job-main-v1")
+        ContainerQueue(retryTopic, "jobs.retry.v1", "Kafka topic", "retry records; group job-retry-v1")
+        ContainerQueue(dlqTopic, "jobs.dlq.v1", "Kafka topic", "exhausted or invalid work")
+    }
 
     Rel(client, traffic, "POST /v1/jobs", "HTTPS or configured ingress")
     Rel(traffic, service, "Routes HTTP", "TCP")
@@ -943,24 +949,30 @@ workers expose no HTTP Service or Ingress.
 C4Deployment
     title Option A - Combined Deployment Mode
 
-    Person(client, "HTTP Client", "Publishes jobs through the admission API")
+    Person_Ext(client, "HTTP Client", "Publishes jobs through the admission API")
 
-    Deployment_Node(kubernetes, "Kubernetes Cluster", "Helm release", "Runs combined and retry roles")
-        Deployment_Node(traffic, "Ingress / routing layer", "Optional", "Routes external HTTP traffic")
+    Deployment_Node(kubernetes, "Kubernetes Cluster", "Helm release", "Runs combined and retry roles") {
+        Deployment_Node(traffic, "Ingress / routing layer", "Optional", "Routes external HTTP traffic") {
             Container(service, "Frontend ClusterIP Service", "Kubernetes Service", "Targets the HTTP container port")
+        }
 
-        Deployment_Node(combined, "Combined Deployment", "2 pods by default", "HTTP and main consumption scale together")
-            Deployment_Node(pod1, "Combined Pod", "Kubernetes Pod", "Separate containers, separate JVMs")
+        Deployment_Node(combined, "Combined Deployment", "2 pods by default", "HTTP and main consumption scale together") {
+            Deployment_Node(pod1, "Combined Pod", "Kubernetes Pod", "Separate containers, separate JVMs") {
                 Container(http1, "HTTP Container", "HttpApiMain", "Kafka producer only")
                 Container(main1, "Main Worker Container", "WorkerMain", "WORKER_ROLE=main")
+            }
+        }
 
-        Deployment_Node(retry, "Retry Worker Deployment", "M pods", "Consumes jobs.retry.v1 independently")
+        Deployment_Node(retry, "Retry Worker Deployment", "M pods", "Consumes jobs.retry.v1 independently") {
             Container(retryWorker, "Retry Worker Pod", "Kubernetes Pod", "WorkerMain, WORKER_ROLE=retry")
+        }
+    }
 
-    Deployment_Node(kafka, "Kafka", "3 brokers", "Durable record and consumer-offset backlog")
-        Container(mainTopic, "jobs.main.v1", "Kafka topic", "main records; group job-main-v1")
-        Container(retryTopic, "jobs.retry.v1", "Kafka topic", "retry records; group job-retry-v1")
-        Container(dlqTopic, "jobs.dlq.v1", "Kafka topic", "exhausted or invalid work")
+    Deployment_Node(kafka, "Kafka", "3 brokers", "Durable record and consumer-offset backlog") {
+        ContainerQueue(mainTopic, "jobs.main.v1", "Kafka topic", "main records; group job-main-v1")
+        ContainerQueue(retryTopic, "jobs.retry.v1", "Kafka topic", "retry records; group job-retry-v1")
+        ContainerQueue(dlqTopic, "jobs.dlq.v1", "Kafka topic", "exhausted or invalid work")
+    }
 
     Rel(client, traffic, "POST /v1/jobs", "HTTPS or configured ingress")
     Rel(traffic, service, "Routes HTTP", "TCP")
