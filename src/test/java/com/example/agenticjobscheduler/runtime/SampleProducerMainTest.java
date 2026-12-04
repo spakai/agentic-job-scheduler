@@ -66,6 +66,9 @@ class SampleProducerMainTest {
                 SampleProducerMain.parseOptions(new String[] {
                         "--transport=http"
                 }).transport());
+        assertEquals(50, SampleProducerMain.parseOptions(new String[] {
+                "--load-20000", "--transport", "http", "--http-tps", "50"
+        }).httpTps());
     }
 
     @Test
@@ -76,6 +79,20 @@ class SampleProducerMainTest {
                 SampleProducerMain.parseOptions(new String[] {"--transport", "database"}));
         assertThrows(IllegalArgumentException.class, () ->
                 SampleProducerMain.parseOptions(new String[] {"--fail", "--load-1200"}));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.parseOptions(new String[] {"--http-tps"}));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.parseOptions(new String[] {
+                        "--load-20000", "--http-tps", "0"
+                }));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.parseOptions(new String[] {
+                        "--load-20000", "--transport", "direct-kafka", "--http-tps", "50"
+                }));
+        assertThrows(IllegalArgumentException.class, () ->
+                SampleProducerMain.parseOptions(new String[] {
+                        "--load-20000", "--transport", "http", "--http-tps", "1001"
+                }));
     }
 
     @Test
@@ -177,6 +194,16 @@ class SampleProducerMainTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void percentileLatencyUsesNearestRankAndCeilsMilliseconds() {
+        long[] sortedNanos = {
+                1_000_000, 2_000_001, 3_000_000, 4_000_000, 5_000_000
+        };
+        assertEquals(3, SampleProducerMain.percentileMillis(sortedNanos, 0.50));
+        assertEquals(5, SampleProducerMain.percentileMillis(sortedNanos, 0.95));
+        assertEquals(0, SampleProducerMain.percentileMillis(new long[0], 0.95));
     }
 
     @Test

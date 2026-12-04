@@ -40,21 +40,27 @@ def parse_log(path):
     return rows, partitions, partition_counts, peak
 
 
-if len(sys.argv) != 4:
+if len(sys.argv) != 6:
     raise SystemExit(
-        "Usage: generate-two-main-pod-concurrency-graph.py POD1_LOG POD2_LOG OUTPUT.svg"
+        "Usage: generate-two-main-pod-concurrency-graph.py "
+        "POD1_LOG POD2_LOG OUTPUT.svg POD1_INITIAL POD2_INITIAL"
     )
 
 pod1_rows, pod1_partitions, pod1_counts, pod1_peak = parse_log(Path(sys.argv[1]))
 pod2_rows, pod2_partitions, pod2_counts, pod2_peak = parse_log(Path(sys.argv[2]))
 output = Path(sys.argv[3])
+try:
+    initial_limits = [int(value) for value in sys.argv[4:6]]
+except ValueError as exc:
+    raise SystemExit("Initial concurrency values must be positive integers") from exc
+if any(value < 1 for value in initial_limits):
+    raise SystemExit("Initial concurrency values must be positive integers")
 
 width, height = 1600, 1000
 left, right = 105, 1510
 chart_width = right - left
 panel_top = [150, 500]
 panel_bottom = [390, 740]
-concurrency_limits = [16, 8]
 
 def x(sequence):
     return left + (sequence - 1) * chart_width / 1199
@@ -86,7 +92,8 @@ svg = [
     '.small{font:700 15px sans-serif;fill:#334155}',
     '</style>',
     '<text x="80" y="65" class="title">Main-only demo: Pod A and Pod B concurrency</text>',
-    '<text x="80" y="96" class="subtitle">1,200 randomized success records; Pod A=16 permits; Pod B=8 permits; each panel scaled to its limit</text>',
+    '<text x="80" y="96" class="subtitle">1,200 randomized success records; '
+    'Pod A initial={}; Pod B initial={}; limits may adapt</text>'.format(*initial_limits),
 ]
 
 for pod_index, (rows, partitions, partition_counts, peak) in enumerate(
@@ -96,13 +103,14 @@ for pod_index, (rows, partitions, partition_counts, peak) in enumerate(
 ):
     top = panel_top[pod_index - 1]
     bottom = panel_bottom[pod_index - 1]
-    concurrency_limit = concurrency_limits[pod_index - 1]
-    scale_max = concurrency_limit * 1.25
-    pod_label = "A (16 permits)" if pod_index == 1 else "B (8 permits)"
-    svg.append('<text x="80" y="{}" class="label">Main worker {} - {} successful handlers, peakActive={} / limit={}</text>'.format(
-        top - 20, pod_label, len(rows), peak, concurrency_limit
+    initial_limit = initial_limits[pod_index - 1]
+    tick_limit = max(initial_limit, peak)
+    scale_max = tick_limit * 1.25
+    pod_label = "A" if pod_index == 1 else "B"
+    svg.append('<text x="80" y="{}" class="label">Main worker {} - {} successful handlers, peakActive={}, initial={}</text>'.format(
+        top - 20, pod_label, len(rows), peak, initial_limit
     ))
-    for tick in range(0, concurrency_limit + 1, max(1, concurrency_limit // 4)):
+    for tick in range(0, tick_limit + 1, max(1, tick_limit // 4)):
         tick_y = y(tick, top, bottom, scale_max)
         svg.append('<line x1="105" y1="{:.1f}" x2="1510" y2="{:.1f}" stroke="#e2e8f0"/>'.format(tick_y, tick_y))
         svg.append('<text x="87" y="{:.1f}" text-anchor="end" class="tick">{}</text>'.format(tick_y + 5, tick))
@@ -115,7 +123,7 @@ for pod_index, (rows, partitions, partition_counts, peak) in enumerate(
             tick_x, bottom + 28, "{} ms".format(tick_ms)
         ))
         tick_ms += tick_step
-    limit_y = y(concurrency_limit, top, bottom, scale_max)
+    limit_y = y(initial_limit, top, bottom, scale_max)
     svg.append('<line x1="105" y1="{:.1f}" x2="1510" y2="{:.1f}" stroke="#ef4444" stroke-width="2" stroke-dasharray="9 7"/>'.format(
         limit_y, limit_y
     ))
@@ -156,7 +164,7 @@ for partition in range(12):
     svg.append('<text x="{}" y="892" text-anchor="middle" class="small" fill="#ffffff">P{}</text>'.format(bar_x + 44, partition))
     svg.append('<text x="{}" y="910" text-anchor="middle" class="tick">{}</text>'.format(bar_x + 44, owner))
 
-svg.append('<text x="80" y="970" class="tick">Source: one Docker log file per main-worker replica; activeAtStart is pod-local. Red dashed line: configured concurrency limit.</text>')
+svg.append('<text x="80" y="970" class="tick">Source: one Docker log file per main-worker replica; activeAtStart is pod-local. Red dashed line: initial concurrency.</text>')
 svg.append('</svg>')
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text("\n".join(svg))
