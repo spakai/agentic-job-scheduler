@@ -184,6 +184,24 @@ class OffsetCommitTrackerTest {
     }
 
     @Test
+    void failedHandoffHeadBackpressuresAdmissionUntilRepublishIsAcknowledged() {
+        var tracker = tracker(4);
+        var head = deliver(tracker, MAIN, 10); // Retry/DLQ publication failed: no completion call.
+        tracker.complete(deliver(tracker, MAIN, 11), HANDLER_SUCCESS);
+        tracker.complete(deliver(tracker, MAIN, 12), HANDLER_SUCCESS);
+        tracker.complete(deliver(tracker, OTHER, 0), HANDLER_SUCCESS);
+        assertThrows(IllegalStateException.class, () -> deliver(tracker, MAIN, 13));
+        // A healthy partition still commits while the head pins its own partition.
+        var batch = tracker.beginCommit().orElseThrow();
+        assertEquals(Map.of(OTHER, 1L), batch.offsets());
+        tracker.commitSucceeded(batch);
+        assertEquals(3, tracker.retainedRecords());
+        assertTrue(tracker.beginCommit().isEmpty());
+        tracker.complete(head, RETRY_ACKNOWLEDGED);
+        assertEquals(Map.of(MAIN, 13L), tracker.beginCommit().orElseThrow().offsets());
+    }
+
+    @Test
     void failedCommitCanCoalesceNewSafeProgress() {
         var tracker = tracker(2);
         tracker.complete(deliver(tracker, MAIN, 10), HANDLER_SUCCESS);
