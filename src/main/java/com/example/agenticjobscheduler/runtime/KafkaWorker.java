@@ -718,6 +718,9 @@ public final class KafkaWorker {
         }
         LOG.info("Adaptive limiter window role=main"
                 + " windowEpochMillis=" + System.currentTimeMillis()
+                + " pod=" + System.getenv().getOrDefault("HOSTNAME", "unknown")
+                + " activeHandlers=" + activeHandlerCount()
+                + " retainedRecords=" + window.retainedRecords()
                 + " completedAttempts=" + sampleCount
                 + " p95HandlerMillis=" + p95Millis
                 + " transientFailureRate=" + failureRate
@@ -734,6 +737,12 @@ public final class KafkaWorker {
                 + " limitBefore=" + limitBefore
                 + " limitAfter=" + updated);
         resizeDispatchers();
+    }
+
+    private int activeHandlerCount() {
+        return owners.values().stream()
+                .mapToInt(owner -> owner.dispatcher.activeHandlers())
+                .sum();
     }
 
     private Future<Void> executeHandler(PartitionOwner owner, JobExecution execution) {

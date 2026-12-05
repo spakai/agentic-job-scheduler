@@ -52,7 +52,7 @@ and [ADR 9](arch.md#adr-9-adaptive-limiter-for-main-token-bucket-for-retry).
 
 | Parameter | Demo setting |
 | --- | --- |
-| Main-worker pods | 1 (`main-worker-a`) |
+| Main-worker pods | 1 (`main-worker`, scaled to one replica) |
 | Kafka partitions | 12 |
 | Initial process limit | 16 by default; `INITIAL_LIMIT=8` through `24` |
 | Limiter bounds | 1–128 permits |

@@ -28,7 +28,7 @@ The Spec 004 P03 profile performs the following sequence:
 1. Build the application and stop the two main workers.
 2. Acknowledge 20,000 valid jobs directly into `jobs.main.v1`.
 3. Start the HTTP admission role after the direct preload completes.
-4. Start `main-worker-a` and `main-worker-b`, each with initial concurrency 1.
+4. Start two replicas of `main-worker`, each with initial concurrency 1.
 5. Submit 20,000 valid jobs through `POST /v1/jobs` at the selected TPS while
    the workers process the existing direct preload.
 6. Observe handler settlement, adaptive concurrency decisions, and Kafka lag.

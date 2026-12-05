@@ -63,7 +63,8 @@ two_pod_graph="docs/diagrams/demo1200-${graph_suffix}-two-main-pods.svg"
 mkdir -p docs/tasks/evidence docs/diagrams
 
 docker compose --profile tools build
-docker compose up -d
+docker compose up -d kafka http-api
+docker compose up -d --scale main-worker=2 main-worker
 
 if [[ "$TRANSPORT" == "http" ]]; then
     readiness_deadline=$((SECONDS + 60))
@@ -84,7 +85,7 @@ docker compose --profile tools run --rm sample-producer \
 
 deadline=$((SECONDS + MAX_WAIT_SECONDS))
 while (( SECONDS < deadline)); do
-    docker compose logs main-worker-a main-worker-b > /tmp/demo-1200-main.log
+    docker compose logs main-worker > /tmp/demo-1200-main.log
     handled=$(grep "loadMode=success.*demoRunId=${DEMO_RUN_ID}" \
         /tmp/demo-1200-main.log | wc -l)
     lag_rows=$(docker compose exec -T kafka \
@@ -98,7 +99,7 @@ while (( SECONDS < deadline)); do
     sleep "$POLL_INTERVAL_SECONDS"
 done
 
-docker compose logs main-worker-a main-worker-b > /tmp/demo-1200-main.log
+docker compose logs main-worker > /tmp/demo-1200-main.log
 grep "loadMode=success.*demoRunId=${DEMO_RUN_ID}" \
     /tmp/demo-1200-main.log > "$handler_log"
 
@@ -135,15 +136,20 @@ fi
 /usr/bin/python3 scripts/generate-demo-concurrency-graph.py \
     "$handler_log" "$DEMO_RUN_ID" "$graph_file"
 
-docker logs agentic-job-scheduler-main-worker-a-1 2>&1 |
+mapfile -t worker_containers < <(docker compose ps -q main-worker)
+if (( ${#worker_containers[@]} != 2 )); then
+    echo "Expected 2 main worker containers, found ${#worker_containers[@]}" >&2
+    exit 1
+fi
+docker logs "${worker_containers[0]}" 2>&1 |
     grep "loadMode=success.*demoRunId=${DEMO_RUN_ID}" > "$pod_a_log" || true
-docker logs agentic-job-scheduler-main-worker-b-1 2>&1 |
+docker logs "${worker_containers[1]}" 2>&1 |
     grep "loadMode=success.*demoRunId=${DEMO_RUN_ID}" > "$pod_b_log" || true
 
 if [[ -s "$pod_a_log" && -s "$pod_b_log" ]]; then
-    pod_a_initial=$(docker logs agentic-job-scheduler-main-worker-a-1 2>&1 |
+    pod_a_initial=$(docker logs "${worker_containers[0]}" 2>&1 |
         sed -n 's/.*Started MAIN worker, group=job-main-v1, concurrency=\([0-9][0-9]*\).*/\1/p' | tail -n 1)
-    pod_b_initial=$(docker logs agentic-job-scheduler-main-worker-b-1 2>&1 |
+    pod_b_initial=$(docker logs "${worker_containers[1]}" 2>&1 |
         sed -n 's/.*Started MAIN worker, group=job-main-v1, concurrency=\([0-9][0-9]*\).*/\1/p' | tail -n 1)
     if [[ ! "$pod_a_initial" =~ ^[1-9][0-9]*$ || ! "$pod_b_initial" =~ ^[1-9][0-9]*$ ]]; then
         echo "Cannot determine both workers' initial concurrency from their startup logs" >&2

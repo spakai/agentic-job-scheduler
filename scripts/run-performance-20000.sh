@@ -28,8 +28,7 @@ export PERF_RUN_ID PERF_HANDLER_DELAY_MILLIS PERF_RANDOM_SEED
 export DEMO_RUN_ID="${PERF_RUN_ID}-direct"
 export DEMO_HANDLER_DELAY_MILLIS="$PERF_HANDLER_DELAY_MILLIS"
 export DEMO_RANDOM_SEED="$PERF_RANDOM_SEED"
-export MAIN_WORKER_A_CONCURRENCY=1
-export MAIN_WORKER_B_CONCURRENCY=1
+export MAIN_WORKER_CONCURRENCY=1
 export WORKER_MAX_RETAINED_RECORDS=20
 if [[ ! "$PERF_HTTP_TPS" =~ ^[0-9]+$ ]] ||
         (( PERF_HTTP_TPS < 1 || PERF_HTTP_TPS > 200 )); then
@@ -55,7 +54,7 @@ if [[ "$RESUME" == "true" ]]; then
     end_to_end_start_ms="$PERF_END_TO_END_START_MS"
 else
     docker compose --profile tools build
-    docker compose stop main-worker-a main-worker-b
+    docker compose stop main-worker
     docker compose up -d kafka
 
     end_to_end_start_ms=$(date +%s%3N)
@@ -76,7 +75,7 @@ else
     done
 
     queue_drain_start_ms=$(date +%s%3N)
-    docker compose up -d main-worker-a main-worker-b
+    docker compose up -d --scale main-worker=2 main-worker
 
     docker compose --profile tools run --rm \
         -e DEMO_RUN_ID="${PERF_RUN_ID}-http" \
@@ -117,7 +116,7 @@ fi
 
 deadline=$((SECONDS + MAX_WAIT_SECONDS))
 while (( SECONDS < deadline)); do
-    docker compose logs --no-color main-worker-a main-worker-b > "$worker_log"
+    docker compose logs --no-color main-worker > "$worker_log"
     handled=$( (grep "loadMode=success.*demoRunId=${PERF_RUN_ID}-" "$worker_log" || true) |
         wc -l)
     lag_rows=$( (docker compose exec -T kafka \
@@ -132,17 +131,22 @@ while (( SECONDS < deadline)); do
 done
 
 completed_ms=$(date +%s%3N)
-docker compose logs --no-color main-worker-a main-worker-b > "$worker_log"
+docker compose logs --no-color main-worker > "$worker_log"
 grep "loadMode=success.*demoRunId=${PERF_RUN_ID}-" \
     "$worker_log" > "$handler_log" || true
 grep "loadMode=success.*demoRunId=${PERF_RUN_ID}-direct" \
     "$worker_log" > "$direct_handler_log" || true
 grep "loadMode=success.*demoRunId=${PERF_RUN_ID}-http" \
     "$worker_log" > "$http_handler_log" || true
-docker compose logs --no-color main-worker-a |
+mapfile -t worker_containers < <(docker compose ps -q main-worker)
+if (( ${#worker_containers[@]} != 2 )); then
+    echo "Expected 2 main worker containers, found ${#worker_containers[@]}" >&2
+    exit 1
+fi
+docker logs "${worker_containers[0]}" 2>&1 |
     grep -E "Started MAIN|Adaptive limiter window|Pod load progress|SEVERE|WARNING" \
     > "$pod_a_log" || true
-docker compose logs --no-color main-worker-b |
+docker logs "${worker_containers[1]}" 2>&1 |
     grep -E "Started MAIN|Adaptive limiter window|Pod load progress|SEVERE|WARNING" \
     > "$pod_b_log" || true
 

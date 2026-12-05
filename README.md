@@ -34,6 +34,11 @@ latency, and observed handler-concurrency evidence.
 [Spec 007](specs/007-adaptive-external-service-pressure.md) defines the proposed
 typed handling for external REST/DB `503`, unavailable, and timeout signals.
 
+The [interactive adaptive-limiter demo](demo_interactive.md) adds a localhost
+browser interface for selecting 2, 4, 8, or 12 main-worker pods, a direct-Kafka
+backlog, and constant-paced HTTP traffic while keeping 12 Kafka partitions
+fixed.
+
 ## Kafka polling and event-loop behavior
 
 <table>
@@ -124,7 +129,8 @@ reached Kafka. Generated IDs are new on every request that omits them.
 The local Compose role is separate from main and retry workers:
 
 ```sh
-docker compose up --build kafka main-worker-a main-worker-b http-api
+docker compose up --build kafka http-api
+docker compose up -d --scale main-worker=2 main-worker
 ```
 
 It binds only to `127.0.0.1:8080`. Production TLS, authentication, and
@@ -356,7 +362,7 @@ For the 1,200-record, 12-partition demo:
 ```sh
 docker compose up --build -d
 docker compose --profile tools run --rm sample-producer --load-1200
-docker compose logs -f main-worker-a main-worker-b
+docker compose logs -f main-worker
 docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
   --bootstrap-server localhost:9092 --describe --group job-main-v1
 ```

@@ -17,7 +17,7 @@ trap 'rm -f "$WORKER_LOG"' EXIT
 cd "$PROJECT_ROOT"
 export KAFKA_TOPIC_PARTITIONS=12
 export KAFKA_HOST_PORT="${KAFKA_HOST_PORT:-19092}"
-export MAIN_WORKER_A_CONCURRENCY="$INITIAL_LIMIT"
+export MAIN_WORKER_CONCURRENCY="$INITIAL_LIMIT"
 export WORKER_MAX_RETAINED_RECORDS=250
 export DEMO_RANDOM_SEED=1202
 case "$DEMO_MODE" in
@@ -52,7 +52,8 @@ printf 'phase\trun_id\tstart_epoch_ms\tend_epoch_ms\trecords\tunique_handlers\tf
 : > "$HANDLER_LOG"
 
 "${compose[@]}" --profile tools build
-"${compose[@]}" up -d --wait kafka main-worker-a
+"${compose[@]}" up -d --wait kafka
+"${compose[@]}" up -d --scale main-worker=1 main-worker
 
 run_phase() {
     local phase="$1"
@@ -76,7 +77,7 @@ run_phase() {
 
     deadline=$((SECONDS + MAX_WAIT_SECONDS))
     while (( SECONDS < deadline )); do
-        "${compose[@]}" logs --no-color main-worker-a > "$WORKER_LOG" 2>&1
+        "${compose[@]}" logs --no-color main-worker > "$WORKER_LOG" 2>&1
         handled="$(grep -F "demoRunId=$run_id" "$WORKER_LOG" \
             | grep -F "loadMode=success" \
             | sed -n 's/.*loadSequence=\([0-9][0-9]*\).*/\1/p' \
@@ -109,7 +110,7 @@ run_phase() {
     done
     if (( handled != records || lag_rows != 0 || external_ready != 1 )); then
         echo "Phase failed: phase=$phase handled=${handled:-0}/$records lagRows=${lag_rows:-unknown} externalReady=${external_ready:-0}" >&2
-        "${compose[@]}" logs --no-color main-worker-a >&2
+        "${compose[@]}" logs --no-color main-worker >&2
         return 1
     fi
 
@@ -129,7 +130,7 @@ if [[ "$DEMO_MODE" != "external" ]]; then
 fi
 run_phase recovery 1200 500
 
-"${compose[@]}" logs --no-color main-worker-a > "$WORKER_LOG" 2>&1
+"${compose[@]}" logs --no-color main-worker > "$WORKER_LOG" 2>&1
 grep -F 'Adaptive limiter window role=main' "$WORKER_LOG" > "$WINDOW_LOG" || true
 while IFS=$'\t' read -r phase run_id start_ms end_ms records handled lag_rows delay_ms; do
     [[ "$phase" == "phase" ]] && continue
