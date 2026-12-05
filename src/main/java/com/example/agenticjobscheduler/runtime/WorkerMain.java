@@ -45,7 +45,8 @@ public final class WorkerMain {
             }
         }, "worker-shutdown"));
         LOG.info(() -> "Started " + config.role() + " worker, group="
-                + config.role().groupId() + ", concurrency=" + config.concurrency());
+                + config.role().groupId() + ", concurrency=" + config.concurrency()
+                + " pod=" + System.getenv().getOrDefault("HOSTNAME", "unknown"));
         stopped.await();
     }
 }

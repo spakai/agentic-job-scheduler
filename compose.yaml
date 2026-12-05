@@ -29,30 +29,17 @@ services:
       start_period: 15s
     restart: unless-stopped
 
-  main-worker-a:
+  main-worker:
     build: .
     environment:
       KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
       WORKER_ROLE: "main"
-      WORKER_CONCURRENCY: "${MAIN_WORKER_A_CONCURRENCY:-16}"
+      WORKER_CONCURRENCY: "${MAIN_WORKER_CONCURRENCY:-16}"
       KAFKA_TOPIC_PARTITIONS: "${KAFKA_TOPIC_PARTITIONS:-12}"
       WORKER_MAX_RETAINED_RECORDS: "${WORKER_MAX_RETAINED_RECORDS:-250}"
       WORKER_PRESSURE_DEPENDENCIES: "demo-rest,demo-db"
       WORKER_ADAPTIVE_SLOW_LATENCY_ENABLED: "${WORKER_ADAPTIVE_SLOW_LATENCY_ENABLED:-true}"
       WORKER_ADAPTIVE_EXTERNAL_PRESSURE_ENABLED: "${WORKER_ADAPTIVE_EXTERNAL_PRESSURE_ENABLED:-true}"
-    depends_on:
-      kafka:
-        condition: service_healthy
-    restart: unless-stopped
-
-  main-worker-b:
-    build: .
-    environment:
-      KAFKA_BOOTSTRAP_SERVERS: "kafka:9092"
-      WORKER_ROLE: "main"
-      WORKER_CONCURRENCY: "${MAIN_WORKER_B_CONCURRENCY:-8}"
-      KAFKA_TOPIC_PARTITIONS: "${KAFKA_TOPIC_PARTITIONS:-12}"
-      WORKER_MAX_RETAINED_RECORDS: "${WORKER_MAX_RETAINED_RECORDS:-250}"
     depends_on:
       kafka:
         condition: service_healthy
@@ -76,7 +63,7 @@ services:
       KAFKA_DELIVERY_TIMEOUT_MILLIS: "9000"
       HTTP_GRACEFUL_SHUTDOWN_MILLIS: "30000"
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${HTTP_HOST_PORT:-8080}:8080"
     depends_on:
       kafka:
         condition: service_healthy

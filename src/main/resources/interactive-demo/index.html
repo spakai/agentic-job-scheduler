@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adaptive limiter lab</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <p class="eyebrow">Kafka · 12 fixed partitions · local Compose</p>
+      <h1>Adaptive limiter lab</h1>
+      <p class="lede">Create a Kafka backlog, add constant HTTP traffic, and compare independent limiter decisions across 2–12 worker pods.</p>
+    </div>
+    <div class="status-panel">
+      <span id="status" class="status idle">IDLE</span>
+      <code id="run-id">No run</code>
+      <p id="message">Ready to configure a run.</p>
+    </div>
+  </header>
+
+  <section class="grid controls">
+    <form id="demo-form">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Scenario</p>
+          <h2>Load controls</h2>
+        </div>
+        <span class="badge">12 partitions fixed</span>
+      </div>
+      <div class="fields">
+        <label>
+          <span>Initial Kafka records</span>
+          <input id="initial-records" name="initialKafkaRecords" type="number" min="0" max="20000" step="1" value="1200" required>
+          <small>Fast direct-Kafka seed before workers start.</small>
+        </label>
+        <label>
+          <span>HTTP requests / second</span>
+          <input id="http-tps" name="httpRequestsPerSecond" type="number" min="0" max="1000" step="1" value="50" required>
+          <small>Constant paced traffic through POST /v1/jobs.</small>
+        </label>
+        <label>
+          <span>Duration (seconds)</span>
+          <input id="duration" name="durationSeconds" type="number" min="5" max="600" step="1" value="60" required>
+          <small>HTTP rate × duration must be ≤ 20,000.</small>
+        </label>
+        <label>
+          <span>Handler delay (ms)</span>
+          <input id="handler-delay" name="handlerDelayMillis" type="number" min="0" max="5000" step="50" value="500" required>
+          <small>Above 1,000 ms demonstrates p95 pressure.</small>
+        </label>
+        <fieldset class="pods">
+          <legend>Main-worker pods</legend>
+          <label><input type="radio" name="workerPods" value="2"><span>2</span></label>
+          <label><input type="radio" name="workerPods" value="4" checked><span>4</span></label>
+          <label><input type="radio" name="workerPods" value="8"><span>8</span></label>
+          <label><input type="radio" name="workerPods" value="12"><span>12</span></label>
+        </fieldset>
+      </div>
+      <div class="actions">
+        <button id="start" class="primary" type="submit">Start demo</button>
+        <button id="stop" class="danger" type="button" disabled>Stop and clean up</button>
+      </div>
+      <p id="form-error" class="form-error" role="alert"></p>
+    </form>
+
+    <aside class="concept">
+      <p class="eyebrow">What to watch</p>
+      <h2>Independent permits</h2>
+      <p>Every pod evaluates its own five-second window. A healthy pod grows one permit; slow p95, timeout, throttling, or typed external pressure can halve its current limit.</p>
+      <div class="rule"><span>Healthy + backlog</span><strong>+1</strong></div>
+      <div class="rule"><span>Slow or unstable</span><strong>÷2</strong></div>
+      <p class="note">Do not add pod values and call them a coordinated cluster budget. Kafka shares partitions; each process controls its own handlers.</p>
+    </aside>
+  </section>
+
+  <section class="metrics">
+    <article><span>Kafka consumer lag</span><strong id="lag">—</strong><small id="lag-detail">Not observed</small></article>
+    <article><span>Running worker pods</span><strong id="workers">0</strong><small id="workers-detail">No active consumer group</small></article>
+    <article><span>HTTP accepted</span><strong id="http-accepted">0</strong><small id="http-detail">Not observed</small></article>
+    <article><span>Direct Kafka seeded</span><strong id="direct-accepted">0</strong><small id="direct-detail">No load submitted</small></article>
+  </section>
+
+  <section class="charts grid">
+    <article class="chart-panel">
+      <div class="section-heading"><div><p class="eyebrow">Backlog</p><h2>Consumer-group lag</h2></div><span>Last 90 samples</span></div>
+      <canvas id="lag-chart" width="900" height="240" aria-label="Kafka lag history"></canvas>
+    </article>
+    <article class="chart-panel">
+      <div class="section-heading"><div><p class="eyebrow">Ingress</p><h2>HTTP acknowledgements</h2></div><span>Accepted / error</span></div>
+      <canvas id="http-chart" width="900" height="240" aria-label="HTTP acceptance history"></canvas>
+    </article>
+  </section>
+
+  <section>
+    <div class="section-heading"><div><p class="eyebrow">Per pod</p><h2>Adaptive limits</h2></div><span id="pod-summary">Waiting for limiter windows</span></div>
+    <div id="pods" class="pod-grid"></div>
+  </section>
+
+  <section>
+    <div class="section-heading"><div><p class="eyebrow">Kafka</p><h2>Partition lag</h2></div><span>Consumer group: job-main-v1</span></div>
+    <div id="partitions" class="partitions"></div>
+  </section>
+
+  <footer><p>Local demonstration only. Kafka offsets and records provide pending work; this interface does not create scheduling state, durable deduplication, global ordering, or external-effect fencing.</p></footer>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
